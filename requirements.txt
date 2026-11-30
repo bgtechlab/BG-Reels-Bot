@@ -8,3 +8,4 @@ playwright
 google-api-python-client
 google-auth
 google-auth-httplib2
+kokoro-onnx==0.6.1

@@ -69,6 +69,12 @@ jobs:
       - name: Browser for scrolling background
         run: python -m playwright install --with-deps chromium
 
+      - name: Cache Kokoro voice model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: kokoro-model-v1.0
+
       - name: Run reels bot
         env:
           PRODUCT_URL: ${{ needs.resolve-url.outputs.url }}

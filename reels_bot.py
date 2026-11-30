@@ -14,6 +14,7 @@ from g4f.client import Client
 import edge_tts
 from gtts import gTTS
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps, ImageStat
+import kokoro_voice
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 client = Client()
@@ -27,6 +28,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 DEFAULT_FALLBACK_IMAGE = "https://via.placeholder.com/1080x1920.png?text=Product+Image"
 MAX_CHUNK_CHARACTERS = 1000
 MAX_RETRIES = 3
+VOICE_SPEED = 1.25        # awaaz ki speed (sirf ek baar lagti hai)
 
 # ---- Reel layout ----
 MAX_IMAGES = 5            # reel me zyada se zyada itni images
@@ -214,7 +216,9 @@ def generate_reel_script(product_data):
         hook = data.get("hook_text") or data.get("hook") or "VIRAL DEAL ALERT!"
         key_f = data.get("key_feature") or data.get("key_feature_text") or f"Best Price: {price}"
         cta = data.get("cta_text") or data.get("cta") or "Link in Description!"
+        voice_script = data.get("voice_script") or ""
         if not script or len(str(script)) < 30:
+            voice_script = ""   # template script ki Devanagari copy nahi hai
             script = (
                 f"Kya aap ek behtareen {category} dhoond rahe hain jisme achhi quality bhi ho aur price bhi sahi ho? "
                 f"Pesh hai {title}! Isme aapko milta hai {features_str}. Yeh dikhne me kafi premium hai. "
@@ -222,6 +226,7 @@ def generate_reel_script(product_data):
             )
         return {
             "script": str(script),
+            "voice_script": str(voice_script),
             "caption": str(caption),
             "hook_text": str(hook),
             "key_feature": str(key_f),
@@ -235,13 +240,15 @@ PRICE: {price}
 KEY FEATURES: {features_str}
 RULES:
 1. Script 100-110 words only.
-2. Only Roman English/Hinglish, no Devanagari.
+2. "script" (on-screen captions): only Roman English/Hinglish, no Devanagari.
+   "voice_script" (for the voice-over): the exact same sentences in the same order, written in Devanagari Hindi script (English words and brand names also spelled in Devanagari).
 3. No greetings like Hello/Namaskar.
 4. Start with strong hook question.
 5. Cover features and price.
 Return ONLY valid JSON:
 {{
   "script": "...",
+  "voice_script": "...",
   "caption": "Deal on {title} #deals #{category_tag}",
   "hook_text": "VIRAL DEAL ALERT!",
   "key_feature": "Best Price: {price}",
@@ -259,7 +266,7 @@ Return ONLY valid JSON:
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {
                             "temperature": 0.7,
-                            "maxOutputTokens": 2048,
+                            "maxOutputTokens": 8192,
                             "responseMimeType": "application/json",
                         },
                     }
@@ -327,7 +334,8 @@ def split_script_into_chunks(script, max_chars=MAX_CHUNK_CHARACTERS):
 
 def generate_edge_tts_voice(text, output_audio_path):
     async def _save():
-        communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural", rate="+25%")
+        communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural",
+                                           rate=f"{round((VOICE_SPEED - 1) * 100):+d}%")
         await communicate.save(output_audio_path)
 
     loop = asyncio.new_event_loop()
@@ -336,17 +344,21 @@ def generate_edge_tts_voice(text, output_audio_path):
     loop.close()
 
 
-def generate_voiceover(text, output_audio_path):
-    logging.info("🎙️ Generating voiceover (Edge-TTS)...")
-    temp_dir = os.path.join(OUTPUT_DIR, "temp_voice")
-    os.makedirs(temp_dir, exist_ok=True)
-    chunks = split_script_into_chunks(text)
-    audio_parts = []
+def is_usable_voice_script(voice_script, script):
+    """Kokoro Hindi awaaz ko Devanagari text chahiye, aur wo poori script jitna hona chahiye."""
+    devanagari = len(re.findall(r"[\u0900-\u097F]", voice_script))
+    latin = len(re.findall(r"[A-Za-z]", voice_script))
+    return (devanagari > 0 and devanagari >= 3 * latin
+            and len(voice_script.split()) >= 0.8 * len(script.split()))
 
-    for idx, chunk in enumerate(chunks, 1):
+
+def _backup_voice_parts(text, temp_dir):
+    """Backup: Edge TTS (Madhur), wo fail ho to gTTS. Dono VOICE_SPEED par."""
+    audio_parts = []
+    for idx, chunk in enumerate(split_script_into_chunks(text), 1):
         part = os.path.join(temp_dir, f"part_{idx:03d}.mp3")
         try:
-            logging.info(f"🔊 Edge-TTS Part {idx}/{len(chunks)}...")
+            logging.info(f"🔊 Edge-TTS Part {idx}...")
             generate_edge_tts_voice(chunk, part)
             if os.path.exists(part) and os.path.getsize(part) >= 4000:
                 audio_parts.append(part)
@@ -354,15 +366,42 @@ def generate_voiceover(text, output_audio_path):
             raise Exception("too small")
         except Exception as e:
             logging.warning(f"⚠️ Edge fail, gTTS: {e}")
-            try:
-                gTTS(text=chunk, lang="hi").save(part)
-                if os.path.exists(part) and os.path.getsize(part) >= 4000:
-                    audio_parts.append(part)
-                else:
-                    return False
-            except Exception as e2:
-                logging.error(f"❌ Voice fail: {e2}")
-                return False
+        try:
+            slow = part + ".gtts.mp3"
+            gTTS(text=chunk, lang="hi").save(slow)
+            subprocess.run(["ffmpeg", "-i", slow, "-filter:a", f"atempo={VOICE_SPEED}", "-y", part],
+                           capture_output=True, check=True)
+            os.remove(slow)
+            if os.path.getsize(part) < 4000:
+                return None
+            audio_parts.append(part)
+        except Exception as e2:
+            logging.error(f"❌ Voice fail: {e2}")
+            return None
+    return audio_parts
+
+
+def generate_voiceover(text, output_audio_path, voice_script=""):
+    logging.info(f"🎙️ Generating voiceover ({VOICE_SPEED}x)...")
+    temp_dir = os.path.join(OUTPUT_DIR, "temp_voice")
+    os.makedirs(temp_dir, exist_ok=True)
+    audio_filter = "loudnorm=I=-16:LRA=11:TP=-1.5"
+
+    try:
+        if not is_usable_voice_script(voice_script, text):
+            raise ValueError("Devanagari voice script nahi mili ya adhoori hai")
+        kokoro_wav = os.path.join(temp_dir, "kokoro.wav")
+        kokoro_voice.synthesize(voice_script, kokoro_wav, VOICE_SPEED)
+        audio_parts = [kokoro_wav]
+        audio_filter = "highpass=f=60,acompressor=threshold=-18dB:ratio=2.5:attack=10:release=150," + audio_filter
+        logging.info(f"✅ Kokoro {kokoro_voice.VOICE}: awaaz ready")
+    except Exception as e:
+        # poori awaaz backup se, taaki ek reel me do awaazein na hon
+        logging.warning(f"⚠️ Kokoro nahi chala: {e}")
+        notify_telegram(f"⚠️ Kokoro awaaz nahi bani, backup awaaz (hi-IN-MadhurNeural) use ho rahi hai.\n<code>{str(e)[:200]}</code>")
+        audio_parts = _backup_voice_parts(text, temp_dir)
+        if not audio_parts:
+            return False
 
     list_file = os.path.join(temp_dir, "concat_list.txt")
     with open(list_file, "w", encoding="utf-8") as f:
@@ -371,7 +410,7 @@ def generate_voiceover(text, output_audio_path):
     try:
         cmd = [
             "ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file,
-            "-af", "atempo=1.25,loudnorm=I=-16:LRA=11:TP=-1.5",
+            "-af", audio_filter,
             "-ar", "44100", "-ac", "2", "-b:a", "128k", "-c:a", "libmp3lame",
             "-y", output_audio_path,
         ]
@@ -1048,7 +1087,7 @@ async def process_and_publish(buy_url):
     audio_path = os.path.join(OUTPUT_DIR, f"voice_{ts}.mp3")
     video_path = os.path.join(OUTPUT_DIR, f"reel_{sanitize_filename(product['title'])}_{ts}.mp4")
 
-    if not generate_voiceover(ai_data["script"], audio_path):
+    if not generate_voiceover(ai_data["script"], audio_path, ai_data.get("voice_script", "")):
         notify_telegram("❌ Voice fail")
         return
 

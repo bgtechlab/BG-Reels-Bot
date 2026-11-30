@@ -37,4 +37,4 @@ telegram_check.py
 
 ## ध्यान रखने वाली बात
 - **Pinterest:** Buffer कभी-कभी Pinterest पोस्ट के लिए board ID जैसी extra जानकारी माँगता है। अगर Pinterest पर पोस्ट fail हो (Telegram पर पता चल जाएगा), तो बताएं — उसका अलग से metadata जोड़ देंगे।
-- आवाज़ (TTS) के लिए अब 3 fallback हैं: OpenAI.fm → Edge TTS → gTTS।
+- आवाज़ (TTS): मुख्य Kokoro (hm_omega, 1.25x), backup Edge TTS (Madhur) → gTTS।

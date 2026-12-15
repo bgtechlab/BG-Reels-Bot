@@ -752,7 +752,26 @@ def create_vertical_reel_ffmpeg(product_data, ai_data, audio_path, output_video_
     return False
 
 
-# ================= 7. UPLOAD (GitHub Release + fallbacks) =================
+# ================= 7. UPLOAD (direct public link for Buffer/Instagram/Facebook) =================
+def _is_direct_video_url(url):
+    """Instagram/Facebook/Buffer ko aisa link chahiye jo seedha video/mp4 de:
+    koi redirect nahi, content-type video/*, aur 200/206 status.
+    (GitHub Release link 302 se signed S3 link par jaata hai aur application/octet-stream deta hai,
+    isliye Buffer 'media URL publicly accessible nahi hai' error deta hai.)"""
+    try:
+        r = requests.get(url, headers={"Range": "bytes=0-1023", "User-Agent": "Mozilla/5.0"},
+                         allow_redirects=False, stream=True, timeout=30)
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        ok = r.status_code in (200, 206) and ctype.startswith("video/")
+        r.close()
+        if not ok:
+            logging.warning(f"⚠️ Link direct video nahi hai (status={r.status_code}, type={ctype or 'none'}): {url}")
+        return ok
+    except Exception as e:
+        logging.warning(f"⚠️ Link check fail: {e}")
+        return False
+
+
 def upload_video_for_direct_link(video_path):
     logging.info("☁️ Uploading video...")
     if not os.path.exists(video_path):
@@ -763,11 +782,48 @@ def upload_video_for_direct_link(video_path):
     logging.info(f"📁 Size: {size/1024/1024:.2f} MB")
     filename = os.path.basename(video_path)
 
+    # 1) Catbox (permanent, seedha video/mp4 link) -- queue wali post baad me publish ho to bhi link zinda rahe
+    try:
+        logging.info("📤 Catbox...")
+        with open(video_path, "rb") as f:
+            res = requests.post(
+                "https://catbox.moe/user/api.php",
+                data={"reqtype": "fileupload"},
+                files={"fileToUpload": (filename, f, "video/mp4")},
+                timeout=300,
+            )
+        text = (res.text or "").strip()
+        if res.status_code == 200 and text.startswith("http"):
+            logging.info(f"🔗 Catbox: {text}")
+            if _is_direct_video_url(text):
+                return text
+    except Exception as e:
+        logging.warning(f"⚠️ Catbox: {e}")
+
+    # 2) Litterbox (72h, seedha link)
+    try:
+        logging.info("📤 Litterbox...")
+        with open(video_path, "rb") as f:
+            res = requests.post(
+                "https://litterbox.catbox.moe/resources/internals/api.php",
+                data={"reqtype": "fileupload", "time": "72h"},
+                files={"fileToUpload": (filename, f, "video/mp4")},
+                timeout=300,
+            )
+        text = (res.text or "").strip()
+        if res.status_code == 200 and text.startswith("http"):
+            logging.info(f"🔗 Litterbox: {text}")
+            if _is_direct_video_url(text):
+                return text
+    except Exception as e:
+        logging.warning(f"⚠️ Litterbox: {e}")
+
+    # 3) GitHub Release (last fallback -- redirect karta hai, isliye sirf tab jab upar wale fail ho jayein)
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
     gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     if gh_token and gh_repo:
         try:
-            logging.info("📤 GitHub Release...")
+            logging.info("📤 GitHub Release (fallback)...")
             tag = f"reel-{int(time.time())}"
             headers = {
                 "Authorization": f"Bearer {gh_token}",
@@ -790,41 +846,13 @@ def upload_video_for_direct_link(video_path):
                 if up.status_code in (200, 201):
                     url = up.json().get("browser_download_url")
                     if url:
+                        logging.warning("⚠️ GitHub Release link redirect karta hai, Buffer reject kar sakta hai")
                         logging.info(f"🔗 GitHub: {url}")
                         return url
             else:
                 logging.warning(f"⚠️ GH release: {r.status_code} {r.text[:150]}")
         except Exception as e:
             logging.warning(f"⚠️ GitHub upload: {e}")
-
-    try:
-        logging.info("📤 Tmpfiles...")
-        with open(video_path, "rb") as f:
-            res = requests.post("https://tmpfiles.org/api/v1/upload", files={"file": (filename, f)}, timeout=300)
-        if res.status_code == 200:
-            data = res.json()
-            if data.get("status") == "success":
-                url = data["data"]["url"].replace("tmpfiles.org/", "tmpfiles.org/dl/")
-                logging.info(f"🔗 Tmpfiles: {url}")
-                return url
-    except Exception as e:
-        logging.warning(f"⚠️ Tmpfiles: {e}")
-
-    try:
-        logging.info("📤 Litterbox...")
-        with open(video_path, "rb") as f:
-            res = requests.post(
-                "https://litterbox.catbox.moe/resources/internals/api.php",
-                data={"reqtype": "fileupload", "time": "72h"},
-                files={"fileToUpload": (filename, f, "video/mp4")},
-                timeout=300,
-            )
-        text = (res.text or "").strip()
-        if res.status_code == 200 and text.startswith("http"):
-            logging.info(f"🔗 Litterbox: {text}")
-            return text
-    except Exception as e:
-        logging.warning(f"⚠️ Litterbox: {e}")
 
     logging.error("❌ Upload fail")
     notify_telegram("❌ Video upload fail")

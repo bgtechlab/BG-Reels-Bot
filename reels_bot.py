@@ -1,4 +1,5 @@
 import os
+import html
 import re
 import io
 import sys
@@ -971,6 +972,34 @@ def upload_to_youtube(video_path, product_data, ai_data, buy_url, youtube=None):
 
 
 # ================= 8. BUFFER =================
+def refresh_pinterest_boards(channel_id, headers):
+    """Buffer ke paas board list khali ho to Pinterest se dobara mangwata hai.
+    Return: (boards, error_message)"""
+    q = """
+    mutation RefreshBoards($input: RefreshPinterestBoardsInput!) {
+      refreshPinterestBoards(input: $input) {
+        __typename
+        ... on RefreshPinterestBoardsSuccess { boards { serviceId name } }
+        ... on ChannelRefreshRequired { message }
+        ... on InvalidInputError { message }
+      }
+    }
+    """
+    try:
+        res = requests.post("https://api.buffer.com", json={"query": q, "variables": {"input": {"channelId": channel_id}}},
+                            headers=headers, timeout=30).json()
+        result = (res.get("data") or {}).get("refreshPinterestBoards") or {}
+        if result.get("boards"):
+            return result["boards"], ""
+        if result.get("message"):
+            return [], f"{result.get('__typename', 'Error')}: {result['message']}"
+        if res.get("errors"):
+            return [], str(res["errors"])[:300]
+        return [], "Pinterest account me koi board nahi mila"
+    except Exception as e:
+        return [], str(e)
+
+
 def get_buffer_channels():
     url = "https://api.buffer.com"
     headers = {"Authorization": f"Bearer {BUFFER_ACCESS_TOKEN}", "Content-Type": "application/json"}
@@ -1001,12 +1030,16 @@ def get_buffer_channels():
         for ch in channels:
             service = (ch.get("service") or "").lower()
             board_id = None
+            board_error = ""
             if service == "pinterest":
                 boards = (ch.get("metadata") or {}).get("boards") or []
+                if not boards:
+                    logging.info(f"🔄 {ch.get('name')}: board list khali, Pinterest se refresh...")
+                    boards, board_error = refresh_pinterest_boards(ch["id"], headers)
                 if boards:
                     board_id = boards[0].get("serviceId")
                     logging.info(f"📌 Board: {boards[0].get('name')}")
-            out.append({"id": ch["id"], "service": service, "name": ch.get("name", ""), "board_id": board_id})
+            out.append({"id": ch["id"], "service": service, "name": ch.get("name", ""), "board_id": board_id, "board_error": board_error})
             logging.info(f"📱 {ch.get('name')} ({service})")
         return out
     except Exception as e:
@@ -1042,7 +1075,9 @@ def send_to_buffer(video_url, product_data, ai_data, buy_url):
             metadata = {"facebook": {"type": "reel"}}
         elif service == "pinterest":
             if not board_id:
-                logging.error(f"❌ Skip Pinterest {ch_name}: no board")
+                reason = ch.get("board_error") or "no board"
+                logging.error(f"❌ Skip Pinterest {ch_name}: {reason}")
+                notify_telegram(f"⚠️ Pinterest ({ch_name}) par reel nahi gayi\nWajah: {html.escape(reason)}")
                 continue
             metadata = {"pinterest": {"boardServiceId": board_id, "title": product_data.get("title", "Deal")[:100]}}
 

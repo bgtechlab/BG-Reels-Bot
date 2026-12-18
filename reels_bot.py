@@ -775,6 +775,77 @@ def _is_direct_video_url(url):
         return False
 
 
+def upload_to_github_pages(video_path):
+    """Video ko repo ke media/ folder me commit karke GitHub Pages ka seedha link deta hai.
+    Pages link redirect nahi karta aur video/mp4 content-type deta hai, isliye Buffer/Instagram/Facebook
+    use aaram se utha lete hain. Pages deploy hone me 1-2 min lagte hain, isliye link chalu hone tak wait karta hai."""
+    import shutil
+    gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if not (gh_token and gh_repo and "/" in gh_repo):
+        return None
+    owner, repo = gh_repo.split("/", 1)
+    branch = os.environ.get("GITHUB_REF_NAME", "").strip() or "main"
+    keep = int(os.environ.get("PAGES_KEEP", "20") or 20)  # kitne purane reels Pages par rakhne hain (queue wali posts ke liye)
+
+    def git(*args):
+        return subprocess.run(["git", *args], capture_output=True, text=True)
+
+    try:
+        logging.info("📤 GitHub Pages...")
+        rel = f"media/reel_{int(time.time())}.mp4"
+        os.makedirs("media", exist_ok=True)
+        shutil.copyfile(video_path, rel)
+        for old in sorted(glob.glob("media/reel_*.mp4"))[:-keep]:
+            os.remove(old)
+
+        git("config", "user.name", "reels-bot")
+        git("config", "user.email", "reels-bot@users.noreply.github.com")
+        git("add", "-A", "media")
+        c = git("commit", "-m", f"chore: add reel media {os.path.basename(rel)}")
+        if c.returncode != 0:
+            logging.warning(f"⚠️ Pages commit fail: {(c.stderr or c.stdout)[-200:]}")
+            return None
+
+        pushed = False
+        for _ in range(3):
+            git("pull", "--rebase", "--autostash", "-q", "origin", branch)
+            p = git("push", "origin", f"HEAD:{branch}")
+            if p.returncode == 0:
+                pushed = True
+                break
+            time.sleep(5)
+        if not pushed:
+            logging.warning(f"⚠️ Pages push fail: {(p.stderr or p.stdout)[-200:]}")
+            return None
+
+        # GITHUB_TOKEN se hui push se static.yml apne aap nahi chalti, isliye Pages deploy manually trigger karte hain
+        try:
+            d = requests.post(
+                f"https://api.github.com/repos/{gh_repo}/actions/workflows/static.yml/dispatches",
+                json={"ref": branch},
+                headers={"Authorization": f"Bearer {gh_token}", "Accept": "application/vnd.github+json",
+                         "X-GitHub-Api-Version": "2022-11-28"},
+                timeout=30,
+            )
+            if d.status_code not in (200, 201, 204):
+                logging.warning(f"⚠️ Pages deploy trigger: {d.status_code} {d.text[:150]}")
+        except Exception as e:
+            logging.warning(f"⚠️ Pages deploy trigger: {e}")
+
+        url = f"https://{owner.lower()}.github.io/{repo}/{rel}"
+        logging.info(f"⏳ Pages link chalu hone ka wait: {url}")
+        for _ in range(24):  # max ~6 min
+            time.sleep(15)
+            if _is_direct_video_url(url):
+                logging.info(f"🔗 GitHub Pages: {url}")
+                return url
+        logging.warning("⚠️ Pages link 6 min me chalu nahi hua")
+    except Exception as e:
+        logging.warning(f"⚠️ GitHub Pages: {e}")
+    return None
+
+
 def upload_video_for_direct_link(video_path):
     logging.info("☁️ Uploading video...")
     if not os.path.exists(video_path):
@@ -784,6 +855,11 @@ def upload_video_for_direct_link(video_path):
         return None
     logging.info(f"📁 Size: {size/1024/1024:.2f} MB")
     filename = os.path.basename(video_path)
+
+    # 0) GitHub Pages (seedha video/mp4, koi redirect nahi) -- Meta/Buffer ke liye sabse bharosemand
+    pages_url = upload_to_github_pages(video_path)
+    if pages_url:
+        return pages_url
 
     # 1) Catbox (permanent, seedha video/mp4 link) -- queue wali post baad me publish ho to bhi link zinda rahe
     try:

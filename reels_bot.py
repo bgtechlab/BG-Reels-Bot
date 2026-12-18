@@ -16,6 +16,8 @@ import edge_tts
 from gtts import gTTS
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps, ImageStat
 import kokoro_voice
+import yt_schedule
+import auto_product
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 client = Client()
@@ -901,12 +903,12 @@ def build_youtube_title(ai_data, product_data):
     return (raw + suffix).strip()
 
 
-def build_youtube_metadata(product_data, ai_data, buy_url):
+def build_youtube_metadata(product_data, ai_data, buy_url, slot=None):
     caption = re.sub(r"[<>]", "", ai_data.get("caption") or product_data.get("title") or "")
     description = f"{caption}\n\nBuy Here: {buy_url}\n\n#Shorts"
     tags = [t for t in dict.fromkeys(re.findall(r"#(\w+)", caption)) if t.lower() != "shorts"][:10]
     tags = tags + [t for t in ["Shorts", "deals", "review"] if t not in tags]
-    return {
+    meta = {
         "snippet": {
             "title": build_youtube_title(ai_data, product_data),
             "description": description[:4900],
@@ -918,9 +920,13 @@ def build_youtube_metadata(product_data, ai_data, buy_url):
             "selfDeclaredMadeForKids": False,
         },
     }
+    if slot:  # YT_SCHEDULE_TIMES set ho to video private upload hoti hai aur tay time par apne aap public
+        meta["status"]["privacyStatus"] = "private"
+        meta["status"]["publishAt"] = yt_schedule.rfc3339(slot)
+    return meta
 
 
-def upload_to_youtube(video_path, product_data, ai_data, buy_url, youtube=None):
+def upload_to_youtube(video_path, product_data, ai_data, buy_url, youtube=None, slot=None):
     """Reel ko YouTube par Shorts (unlisted) ki tarah upload karta hai. Fail hone par baaki bot nahi rukta."""
     try:
         if youtube is None:
@@ -938,7 +944,7 @@ def upload_to_youtube(video_path, product_data, ai_data, buy_url, youtube=None):
         from googleapiclient.errors import HttpError
 
         logging.info("📺 YouTube upload shuru...")
-        body = build_youtube_metadata(product_data, ai_data, buy_url)
+        body = build_youtube_metadata(product_data, ai_data, buy_url, slot)
         media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
         request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
 
@@ -958,8 +964,9 @@ def upload_to_youtube(video_path, product_data, ai_data, buy_url, youtube=None):
         if not video_id:
             raise RuntimeError(f"YouTube ne video id nahi di: {response}")
         yt_url = f"https://www.youtube.com/shorts/{video_id}"
-        logging.info(f"✅ YouTube upload OK (unlisted): {yt_url}")
-        notify_telegram(f"📺 YouTube Shorts (unlisted) upload ho gaya\n🎬 {body['snippet']['title']}\n🔗 {yt_url}")
+        when = f"{yt_schedule.label(slot)} par public hogi" if slot else "unlisted"
+        logging.info(f"✅ YouTube upload OK ({when}): {yt_url}")
+        notify_telegram(f"📺 YouTube Shorts upload ho gaya ({when})\n🎬 {body['snippet']['title']}\n🔗 {yt_url}")
         return yt_url
     except Exception as e:
         logging.error(f"❌ YouTube upload fail: {e}")
@@ -1047,11 +1054,13 @@ def get_buffer_channels():
         return []
 
 
-def send_to_buffer(video_url, product_data, ai_data, buy_url):
+def send_to_buffer(video_url, product_data, ai_data, buy_url, slot=None):
+    """True agar kam se kam ek channel par post ban gayi. slot ho to Buffer me usi IST time par schedule."""
     logging.info("🚀 Buffer publish...")
     channels = get_buffer_channels()
     if not channels:
-        return
+        return False
+    sent = 0
 
     url = "https://api.buffer.com"
     headers = {"Authorization": f"Bearer {BUFFER_ACCESS_TOKEN}", "Content-Type": "application/json"}
@@ -1090,6 +1099,9 @@ def send_to_buffer(video_url, product_data, ai_data, buy_url):
                 "assets": [{"video": {"url": video_url}}],
             }
         }
+        if slot:
+            variables["input"]["mode"] = "customScheduled"
+            variables["input"]["dueAt"] = slot.astimezone(yt_schedule.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         if metadata:
             variables["input"]["metadata"] = metadata
 
@@ -1103,6 +1115,7 @@ def send_to_buffer(video_url, product_data, ai_data, buy_url):
 
             result = res_json.get("data", {}).get("createPost", {})
             if result.get("post", {}).get("id"):
+                sent += 1
                 logging.info(f"🎉 Sent → {ch_name} ({service}) ID={result['post']['id']}")
             elif result.get("message"):
                 # IG/FB metadata fail ho to bina metadata try
@@ -1112,6 +1125,7 @@ def send_to_buffer(video_url, product_data, ai_data, buy_url):
                     res2 = requests.post(url, json={"query": mutation, "variables": variables}, headers=headers, timeout=30)
                     r2 = res2.json().get("data", {}).get("createPost", {})
                     if r2.get("post", {}).get("id"):
+                        sent += 1
                         logging.info(f"🎉 Sent (plain) → {ch_name} ({service})")
                     else:
                         logging.error(f"❌ {ch_name}: {r2.get('message') or res2.json()}")
@@ -1121,6 +1135,7 @@ def send_to_buffer(video_url, product_data, ai_data, buy_url):
                 logging.error(f"❌ {ch_name}: {res_json}")
         except Exception as e:
             logging.error(f"⚠️ Post {ch_name}: {e}")
+    return sent > 0
 
 
 # ================= 9. MAIN =================
@@ -1170,16 +1185,31 @@ async def process_and_publish(buy_url):
         notify_telegram("❌ Video fail")
         return
 
-    # YouTube Shorts (unlisted) -- Buffer se alag chalta hai, ek fail ho to doosra nahi rukta
-    upload_to_youtube(video_path, product, ai_data, buy_url)
+    # YT_SCHEDULE_TIMES set ho to YouTube aur Buffer dono me ek hi time par public hogi
+    slot = yt_schedule.next_slot("reels")
+    if slot:
+        logging.info(f"⏰ Schedule: {yt_schedule.label(slot)}")
 
+    # YouTube Shorts -- Buffer se alag chalta hai, ek fail ho to doosra nahi rukta
+    yt_ok = bool(upload_to_youtube(video_path, product, ai_data, buy_url, slot=slot))
+
+    buf_ok = False
     link = upload_video_for_direct_link(video_path)
     if link and BUFFER_ACCESS_TOKEN:
-        send_to_buffer(link, product, ai_data, buy_url)
-        notify_telegram(f"✅ Buffer ko bhej diya\n🎬 {product['title']}")
+        buf_ok = send_to_buffer(link, product, ai_data, buy_url, slot=slot)
+        if buf_ok:
+            when = f" ({yt_schedule.label(slot)} par)" if slot else ""
+            notify_telegram(f"✅ Buffer ko bhej diya{when}\n🎬 {product['title']}")
+        else:
+            notify_telegram(f"❌ Buffer par kisi channel me post nahi bani\n🎬 {product['title']}")
     else:
         logging.error("❌ Upload/token fail")
         notify_telegram("❌ Upload fail ya token missing")
+
+    if yt_ok or buf_ok:
+        if slot:
+            yt_schedule.mark_used("reels", slot)
+        auto_product.mark_done(buy_url)
 
 
 async def main():

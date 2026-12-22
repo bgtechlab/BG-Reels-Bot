@@ -29,14 +29,18 @@ YouTube और Buffer दोनों एक ही slot पर schedule हो�
 
 ## Secrets (सिर्फ़ नाम)
 
-`BUFFER_ACCESS_TOKEN`, `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `YT_CLIENT_SECRETS_JSON`, `YT_TOKEN_JSON`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+`BUFFER_ACCESS_TOKEN`, `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GROQ_API_KEY`, `YT_CLIENT_SECRETS_JSON`, `YT_TOKEN_JSON`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 
 ## मालूम समस्याएँ (2026-12-22 तक)
 
 - YouTube `invalid_grant` = token एक्सपायर; `YT_TOKEN_JSON` दोबारा बनाएँ। OAuth ऐप "Testing" में हो तो 7 दिन में एक्सपायर होता है।
 - YouTube फ़ेल पर Buffer सफल हो तो भी प्रोडक्ट done मान लिया जाता है, यानी YouTube पर वह दोबारा नहीं जाता।
-- Gemini `503` आम है; g4f fallback `402 No cake credits` दे रहा था। तब template स्क्रिप्ट बनती है और आवाज़ backup वाली होती है।
+- Gemini `503` आम है; अब पहले Groq, फिर g4f आज़माया जाता है (g4f `402 No cake credits` दे रहा था)। सब फ़ेल हों तो template स्क्रिप्ट बनती है और आवाज़ backup वाली होती है।
 - Pages लिंक तैयार होने से पहले Buffer को भेजा जा सकता है (log में `status=404` की चेतावनी)।
 - रन हरा दिखे तब भी log या Telegram देखें।
 
 सेटअप के पुराने निर्देश: `README_SETUP_reels.md`
+
+## काम का इतिहास
+
+- 2026-12-22: Gemini के बाद Groq बैकअप जोड़ा (`bg-reels-bot-groq.patch` लागू किया)।

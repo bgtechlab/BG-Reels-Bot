@@ -26,6 +26,17 @@ client = Client()
 BUFFER_ACCESS_TOKEN = os.environ.get("BUFFER_ACCESS_TOKEN", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API_KEY_2 = os.environ.get("GEMINI_API_KEY_2", "").strip()
+
+# Groq — Gemini keys fail hone par fallback
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
+GROQ_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+GROQ_CLIENT = None
+if GROQ_API_KEY:
+    try:
+        from groq import Groq
+        GROQ_CLIENT = Groq(api_key=GROQ_API_KEY)
+    except Exception as _e:
+        print(f"⚠️ Groq client nahi bana: {_e}")
 OUTPUT_DIR = "generated_reels"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 DEFAULT_FALLBACK_IMAGE = "https://via.placeholder.com/1080x1920.png?text=Product+Image"
@@ -297,6 +308,31 @@ Return ONLY valid JSON:
                         break
         except Exception as e:
             logging.warning(f"⚠️ Gemini key #{idx}: {e}")
+
+    if GROQ_CLIENT:
+        logging.info("🔄 Gemini failed. Switching to Groq...")
+        for g_model in GROQ_MODELS:
+            for attempt in range(1, 4):
+                try:
+                    logging.info(f"🤖 Groq {g_model} attempt {attempt}/3...")
+                    res = GROQ_CLIENT.chat.completions.create(
+                        model=g_model,
+                        messages=[{"role": "user", "content": prompt}],
+                        temperature=0.7,
+                        max_tokens=4096,
+                        response_format={"type": "json_object"},
+                    )
+                    raw = res.choices[0].message.content.strip()
+                    clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.MULTILINE).strip()
+                    start, end = clean.find("{"), clean.rfind("}")
+                    if start != -1 and end != -1:
+                        clean = clean[start : end + 1]
+                    parsed = json.loads(clean)
+                    logging.info(f"✅ Groq ({g_model}) OK")
+                    return _normalize(parsed)
+                except Exception as e:
+                    logging.warning(f"⚠️ Groq {g_model} attempt {attempt}: {e}")
+                    time.sleep(2)
 
     try:
         logging.info("🤖 g4f fallback...")

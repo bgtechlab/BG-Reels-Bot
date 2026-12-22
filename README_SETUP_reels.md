@@ -22,6 +22,7 @@ telegram_check.py
 | `BUFFER_ACCESS_TOKEN`      | आपका Buffer API token                        |
 | `TELEGRAM_BOT_TOKEN`       | Telegram बॉट token                           |
 | `TELEGRAM_CHAT_ID`         | आपकी chat id                                 |
+| `GROQ_API_KEY`             | Groq key (Gemini fail होने पर backup)         |
 
 (Buffer में पहले से Instagram, Facebook, Pinterest channels **connect** होने चाहिए — bot वहीं पोस्ट भेजेगा।)
 

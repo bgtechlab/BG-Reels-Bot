@@ -273,7 +273,7 @@ Return ONLY valid JSON:
     for idx, api_key in enumerate(gemini_keys, 1):
         try:
             logging.info(f"🤖 Trying Gemini key #{idx}...")
-            for model_name in ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-flash-latest"]:
+            for model_name in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]:
                 for attempt in range(1, 4):
                     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
                     payload = {

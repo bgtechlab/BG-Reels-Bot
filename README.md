@@ -35,6 +35,7 @@ YouTube और Buffer दोनों एक ही slot पर schedule हो�
 
 - YouTube `invalid_grant` = token एक्सपायर; `YT_TOKEN_JSON` दोबारा बनाएँ। OAuth ऐप "Testing" में हो तो 7 दिन में एक्सपायर होता है।
 - YouTube फ़ेल पर Buffer सफल हो तो भी प्रोडक्ट done मान लिया जाता है, यानी YouTube पर वह दोबारा नहीं जाता।
+- Gemini का क्रम: `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.6-flash`।
 - Gemini `503` आम है; अब पहले Groq, फिर g4f आज़माया जाता है (g4f `402 No cake credits` दे रहा था)। सब फ़ेल हों तो template स्क्रिप्ट बनती है और आवाज़ backup वाली होती है।
 - Pages लिंक तैयार होने से पहले Buffer को भेजा जा सकता है (log में `status=404` की चेतावनी)।
 - रन हरा दिखे तब भी log या Telegram देखें।
@@ -43,4 +44,5 @@ YouTube और Buffer दोनों एक ही slot पर schedule हो�
 
 ## काम का इतिहास
 
+- 2026-12-24: Gemini model का क्रम बदला, Flash-Lite पहले (मुफ़्त सीमा ज़्यादा)।
 - 2026-12-22: Gemini के बाद Groq बैकअप जोड़ा (`bg-reels-bot-groq.patch` लागू किया)।

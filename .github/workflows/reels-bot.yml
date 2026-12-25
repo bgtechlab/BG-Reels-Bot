@@ -12,8 +12,6 @@ on:
         required: false
         default: "false"
         type: string
-  schedule:
-    - cron: "*/5 * * * *"
 
 permissions:
   contents: write

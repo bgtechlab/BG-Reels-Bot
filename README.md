@@ -5,7 +5,7 @@
 ## कब चलता है (`.github/workflows/reels-bot.yml`)
 
 - **ऑटो:** बाहरी ट्रिगर (workflow के मुताबिक Cloudflare Worker, कोड इस रिपो में नहीं) `auto=true` से चलाता है। दिसंबर 2026 में IST 07:00, 13:00, 21:00 के आसपास रन दिखे।
-- **Telegram:** बॉट को प्रोडक्ट लिंक भेजें (5 मिनट का cron, GitHub पर अक्सर घंटों लेट)।
+- **Telegram:** बंद (2026-12-25 से cron हटा दिया; बॉट को भेजा लिंक अपने-आप नहीं चलता)।
 - **हाथ से:** Run workflow → `product_url`।
 
 `static.yml` GitHub Pages deploy करता है।
@@ -46,3 +46,4 @@ YouTube और Buffer दोनों एक ही slot पर schedule हो�
 
 - 2026-12-24: Gemini model का क्रम बदला, Flash-Lite पहले (मुफ़्त सीमा ज़्यादा)।
 - 2026-12-22: Gemini के बाद Groq बैकअप जोड़ा (`bg-reels-bot-groq.patch` लागू किया)।
+- 2026-12-25: Telegram link जाँचने वाला 5 मिनट का cron बंद किया। Auto (बाहरी ट्रिगर) और Run workflow पहले जैसे।

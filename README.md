@@ -47,3 +47,4 @@ YouTube और Buffer दोनों एक ही slot पर schedule हो�
 - 2026-12-24: Gemini model का क्रम बदला, Flash-Lite पहले (मुफ़्त सीमा ज़्यादा)।
 - 2026-12-22: Gemini के बाद Groq बैकअप जोड़ा (`bg-reels-bot-groq.patch` लागू किया)।
 - 2026-12-25: Telegram link जाँचने वाला 5 मिनट का cron बंद किया। Auto (बाहरी ट्रिगर) और Run workflow पहले जैसे।
+- 2026-12-27: रोज़ YouTube token जाँच जोड़ी (`yt-check.yml`)।

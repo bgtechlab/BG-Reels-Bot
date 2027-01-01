@@ -5,7 +5,6 @@ import io
 import sys
 import json
 import time
-import glob
 import asyncio
 import logging
 import requests
@@ -16,6 +15,7 @@ import edge_tts
 from gtts import gTTS
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps, ImageStat
 import kokoro_voice
+import media_branch
 import yt_schedule
 import auto_product
 
@@ -812,10 +812,9 @@ def _is_direct_video_url(url):
 
 
 def upload_to_github_pages(video_path):
-    """Video ko repo ke media/ folder me commit karke GitHub Pages ka seedha link deta hai.
+    """Video ko 'media' branch me daal kar GitHub Pages ka seedha link deta hai.
     Pages link redirect nahi karta aur video/mp4 content-type deta hai, isliye Buffer/Instagram/Facebook
     use aaram se utha lete hain. Pages deploy hone me 1-2 min lagte hain, isliye link chalu hone tak wait karta hai."""
-    import shutil
     gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
     gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     if not (gh_token and gh_repo and "/" in gh_repo):
@@ -824,36 +823,9 @@ def upload_to_github_pages(video_path):
     branch = os.environ.get("GITHUB_REF_NAME", "").strip() or "main"
     keep = int(os.environ.get("PAGES_KEEP", "20") or 20)  # kitne purane reels Pages par rakhne hain (queue wali posts ke liye)
 
-    def git(*args):
-        return subprocess.run(["git", *args], capture_output=True, text=True)
-
     try:
         logging.info("📤 GitHub Pages...")
-        rel = f"media/reel_{int(time.time())}.mp4"
-        os.makedirs("media", exist_ok=True)
-        shutil.copyfile(video_path, rel)
-        for old in sorted(glob.glob("media/reel_*.mp4"))[:-keep]:
-            os.remove(old)
-
-        git("config", "user.name", "reels-bot")
-        git("config", "user.email", "reels-bot@users.noreply.github.com")
-        git("add", "-A", "media")
-        c = git("commit", "-m", f"chore: add reel media {os.path.basename(rel)}")
-        if c.returncode != 0:
-            logging.warning(f"⚠️ Pages commit fail: {(c.stderr or c.stdout)[-200:]}")
-            return None
-
-        pushed = False
-        for _ in range(3):
-            git("pull", "--rebase", "--autostash", "-q", "origin", branch)
-            p = git("push", "origin", f"HEAD:{branch}")
-            if p.returncode == 0:
-                pushed = True
-                break
-            time.sleep(5)
-        if not pushed:
-            logging.warning(f"⚠️ Pages push fail: {(p.stderr or p.stdout)[-200:]}")
-            return None
+        rel = media_branch.publish(video_path, keep)
 
         # GITHUB_TOKEN se hui push se static.yml apne aap nahi chalti, isliye Pages deploy manually trigger karte hain
         try:

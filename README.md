@@ -5,7 +5,6 @@
 ## कब चलता है (`.github/workflows/reels-bot.yml`)
 
 - **ऑटो:** बाहरी ट्रिगर (workflow के मुताबिक Cloudflare Worker, कोड इस रिपो में नहीं) `auto=true` से चलाता है। दिसंबर 2026 में IST 07:00, 13:00, 21:00 के आसपास रन दिखे।
-- **Telegram:** बंद (2026-12-25 से cron हटा दिया; बॉट को भेजा लिंक अपने-आप नहीं चलता)।
 - **हाथ से:** Run workflow → `product_url`।
 
 `static.yml` GitHub Pages deploy करता है।
@@ -15,13 +14,12 @@
 | फ़ाइल | काम |
 |---|---|
 | `reels_bot.py` | scrape → AI स्क्रिप्ट → आवाज़ → वीडियो → YouTube → Buffer |
-| `auto_product.py` | साइट की `data/products.json` से नया प्रोडक्ट (30 दिन तक पुराना) चुनता है |
-| `telegram_check.py` | Telegram से लिंक (workflow यही चलाता है) |
-| `telegram_check_reels.py` | पुराना संस्करण, workflow में इस्तेमाल नहीं |
+| `auto_product.py` | साइट की `data/products.json` से प्रोडक्ट चुनता है: पहले 30 दिन वाले नए, वे खत्म हों तो पुराने |
+| `media_branch.py` | रील वीडियो को `media` branch में रखता है (हमेशा एक commit) |
 | `yt_schedule.py` | publish के खाली time slot |
 | `kokoro_voice.py` | मुख्य आवाज़ (Kokoro `hm_omega`, 1.25x); backup Edge TTS Madhur → gTTS |
 
-State (बॉट खुद बदलता है): `reels_done.json`, `yt_slots/`, `.telegram_offset`, `media/` (आख़िरी 20 रीलें, Buffer इन्हीं के लिंक लेता है)
+State (बॉट खुद बदलता है): `reels_done.json`, `yt_slots/`, और `media` branch का `media/` (आख़िरी 20 रीलें, Buffer इन्हीं के लिंक लेता है; `static.yml` इसे Pages पर जोड़ता है)। `media` branch को हाथ से न हटाएँ, वरना Pages deploy फ़ेल होगा।
 
 ## Publish
 
@@ -48,3 +46,4 @@ YouTube और Buffer दोनों एक ही slot पर schedule हो�
 - 2026-12-22: Gemini के बाद Groq बैकअप जोड़ा (`bg-reels-bot-groq.patch` लागू किया)।
 - 2026-12-25: Telegram link जाँचने वाला 5 मिनट का cron बंद किया। Auto (बाहरी ट्रिगर) और Run workflow पहले जैसे।
 - 2026-12-27: रोज़ YouTube token जाँच जोड़ी (`yt-check.yml`)।
+- 2027-01-01: नए प्रोडक्ट न हों तो पुराने की रील बनती है। वीडियो अब `main` की जगह `media` branch में (पुरानी history जस की तस है)। बंद पड़े Telegram steps, दोनों `telegram_check` फ़ाइलें, `.telegram_offset` और पुराना patch हटाए।

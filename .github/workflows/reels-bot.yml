@@ -37,26 +37,14 @@ jobs:
       - name: URL nikalo
         id: get_url
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          AUTO: ${{ inputs.auto }}
+          PRODUCT_URL: ${{ inputs.product_url }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.auto }}" = "true" ]; then
+          if [ "$AUTO" = "true" ]; then
             python auto_product.py
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "article_url=${{ inputs.product_url }}" >> "$GITHUB_OUTPUT"
           else
-            pip install requests
-            python telegram_check.py
+            echo "article_url=$PRODUCT_URL" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Offset commit
-        if: github.event_name == 'schedule'
-        run: |
-          git config user.name "reels-bot"
-          git config user.email "reels-bot@users.noreply.github.com"
-          git add .telegram_offset || true
-          git diff --cached --quiet || git commit -m "chore: update telegram offset [skip ci]"
-          git push || true
 
   run-automation:
     needs: resolve-url

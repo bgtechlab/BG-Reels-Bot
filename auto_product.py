@@ -10,7 +10,7 @@ from pathlib import Path
 PRODUCTS_URL = "https://raw.githubusercontent.com/bgtechlab/bgtech/main/data/products.json"
 PAGE_URL = "https://bgtechlab.github.io/bgtech/products/{}/"
 DONE_FILE = Path("reels_done.json")
-MAX_AGE_DAYS = 30  # isse purane product ki reel nahi
+MAX_AGE_DAYS = 30  # itne din tak ke product pehle liye jate hain
 
 
 def load_done():
@@ -28,9 +28,10 @@ def mark_done(url):
 
 def pick(products, done, today):
     oldest = (today - timedelta(days=MAX_AGE_DAYS)).strftime("%Y-%m-%d")
-    fresh = [p for p in products
-             if not p.get("guide") and p.get("id") and str(p.get("date", "")) >= oldest
-             and PAGE_URL.format(p["id"]) not in done]
+    pending = [p for p in products
+               if not p.get("guide") and p.get("id") and PAGE_URL.format(p["id"]) not in done]
+    # pehle 30 din wale naye product; wo khatam hon to purane (sabse naya pehle)
+    fresh = [p for p in pending if str(p.get("date", "")) >= oldest] or pending
     fresh.sort(key=lambda p: str(p.get("date", "")), reverse=True)
     return PAGE_URL.format(fresh[0]["id"]) if fresh else ""
 

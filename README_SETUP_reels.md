@@ -11,7 +11,7 @@
 ```
 reels_bot.py
 requirements.txt
-telegram_check.py
+media_branch.py
 .github/workflows/reels-bot.yml
 ```
 
@@ -26,15 +26,11 @@ telegram_check.py
 
 (Buffer में पहले से Instagram, Facebook, Pinterest channels **connect** होने चाहिए — bot वहीं पोस्ट भेजेगा।)
 
-## स्टेप 2 — इस्तेमाल कैसे करें (2 तरीके)
+## स्टेप 2 — इस्तेमाल कैसे करें
 
 **GitHub पेज से:** Actions → "BG Reels Bot - Multi-Platform Auto Publisher" → Run workflow → `product_url` में किसी भी category के product की bgtechlab लिंक डालें → Run।
 
-**Telegram से:** अपने बॉट को कोई भी product लिंक भेज दें (चाहे किसी भी category का हो) — 5 मिनट के अंदर अपने आप reel बनकर Buffer में queue हो जाएगा और Instagram/Facebook/Pinterest पर पोस्ट होगा।
-
-## Schedule/Automatic Posting के बारे में
-- GitHub का schedule सिर्फ यह चेक करता है कि Telegram पर **नया लिंक आया है या नहीं** — इसलिए असल में जब भी आप कोई लिंक बॉट को भेजेंगे, वही process होगा। अगर आप चाहें कि रोज खुद-ब-खुद कोई ना कोई प्रोडक्ट बिना आपके भेजे उठाकर reel बने (जैसे आपकी साइट की latest products list से), तो वो एक अलग फीचर होगा — बताएं तो वो भी जोड़ सकता हूँ (आपकी साइट के `data/products.json` से रोज एक नया प्रोडक्ट अपने आप उठाकर reel बनाना)।
-- Buffer में पोस्ट का असली schedule/समय (queue timing) Buffer के अपने app में सेट होता है — यह bot सिर्फ पोस्ट को queue में भेजता है (`mode: addToQueue`), असली publish समय Buffer अपने queue schedule अनुसार तय करता है।
+Auto चलाने का तरीका `README.md` में लिखा है।
 
 ## ध्यान रखने वाली बात
 - **Pinterest:** Buffer कभी-कभी Pinterest पोस्ट के लिए board ID जैसी extra जानकारी माँगता है। अगर Pinterest पर पोस्ट fail हो (Telegram पर पता चल जाएगा), तो बताएं — उसका अलग से metadata जोड़ देंगे।
